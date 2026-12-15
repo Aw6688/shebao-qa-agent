@@ -12,6 +12,7 @@ from mcp.client.stdio import stdio_client
 import asyncio
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+from langfuse.langchain import CallbackHandler      # 顶部 import
 
 load_dotenv()
 
@@ -30,6 +31,8 @@ key = os.getenv(f"{provider.upper()}_API_KEY")
 if not key:
     raise ValueError("请先配置一个模型API的key")
 LLM = ChatOpenAI(api_key=key, base_url=PROVIDERS[provider]["base_url"], model=PROVIDERS[provider]["model"])
+
+langfuse_handler = CallbackHandler()  
 
 HISTORY_MAP = {}
 MAX_TOKEN = 2000
@@ -120,7 +123,7 @@ async def ask(question: str, session_id: str):
                 tools = get_tools(tools_list)
                 answer = ""
                 try:
-                    async for chunk, _ in app.astream({"messages":build_message(question, trimmed), "session":session, "tools":tools},config={"recursion_limit":10}, stream_mode="messages"):
+                    async for chunk, _ in app.astream({"messages":build_message(question, trimmed), "session":session, "tools":tools},config={"recursion_limit":10, "callbacks":[langfuse_handler]}, stream_mode="messages"):
                         if chunk.content and not chunk.tool_call_chunks:
                             answer += chunk.content
                             yield chunk.content

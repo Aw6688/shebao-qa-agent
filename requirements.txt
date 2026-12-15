@@ -12,3 +12,5 @@ python-dotenv==1.2.4
 # Web service
 uvicorn==0.54.0
 fastapi==0.162.5
+
+langfuse==5.3.0
