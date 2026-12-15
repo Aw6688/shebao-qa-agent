@@ -74,6 +74,10 @@ docker run --rm -p 8020:8020 --env-file .env shebao-qa:1
 # 浏览器打开 http://localhost:8020/page
 ```
 
+## 测试
+
+eval_set.jsonl 10 条题：3 条时限、3 条材料、2 条受理条件、1 条实体/电子社保卡时限对照、1 条语料外题（办护照）测拒答。test_shebao_qa.py 参数化逐题 POST /chat——接口是 SSE 流，先拼 data: 段再断言 keyword 命中；每题独立 session_id，不带历史。10 条全绿约 47 秒。
+
 ## Roadmap
 
 - [x] 多轮会话历史
