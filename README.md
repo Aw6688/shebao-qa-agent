@@ -63,7 +63,7 @@ copy .env.example .env          # Linux/Mac: cp .env.example .env，填入你的
 python agent.py
 
 # 方式二：网页 Demo
-python api.py                   # 浏览器打开 http://127.0.0.1:8020（SSE 流式输出）
+python api.py                   # 浏览器打开 http://127.0.0.1:8020/page（SSE 流式输出）
 ```
 
 ## Docker 运行（可选）
