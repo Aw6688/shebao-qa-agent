@@ -1,4 +1,3 @@
-import sys
 import os
 from dotenv import load_dotenv
 from pathlib import Path
@@ -7,12 +6,11 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.errors import GraphRecursionError
 from typing import TypedDict, Annotated
 import operator
-from mcp import StdioServerParameters, ClientSession
-from mcp.client.stdio import stdio_client
 import asyncio
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langfuse.langchain import CallbackHandler      # 顶部 import
+from langfuse.langchain import CallbackHandler
+from mcp import Client
 
 load_dotenv()
 
@@ -22,9 +20,6 @@ with open(CONFIG_PATH, "r", encoding="utf-8") as f:
 
 PROMPT = """你是公共事务问答助手，调用的大模型是智谱GLM，你的所有回答都要依据查询到的条目，对于模糊的问题必须先跟用户澄清；
 对于没有检索到资料的问题，严禁给出任何的建议或提示，严禁回答与公共事务无关的任何问题，直接回答“当前问题超出我的服务范围，无法为您提供帮助”"""
-
-PYTHON = sys.executable
-SERVER = Path(__file__).parent/"server.py"
 
 provider = os.getenv("PROVIDER", "zhipu")
 key = os.getenv(f"{provider.upper()}_API_KEY")
@@ -40,7 +35,7 @@ MAX_TOKEN = 2000
 class AgentState(TypedDict):
     messages: Annotated[list, operator.add]
     tools: list
-    session: ClientSession
+    session: Client
 
 async def call_llm(state: AgentState):
     result = await LLM.bind_tools(state["tools"]).ainvoke(state["messages"])
@@ -115,24 +110,21 @@ async def ask(question: str, session_id: str):
     else:
         history = HISTORY_MAP.get(session_id, [])
         trimmed = handle_history(history)
-        params = StdioServerParameters(command=str(PYTHON), args=[str(SERVER)])
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                tools_list = await session.list_tools()
-                tools = get_tools(tools_list)
-                answer = ""
-                try:
-                    async for chunk, _ in app.astream({"messages":build_message(question, trimmed), "session":session, "tools":tools},config={"recursion_limit":10, "callbacks":[langfuse_handler]}, stream_mode="messages"):
-                        if chunk.content and not chunk.tool_call_chunks:
-                            answer += chunk.content
-                            yield chunk.content
-                except GraphRecursionError:
-                    yield "轮次耗尽啦，换个问法试试吧"
-                HISTORY_MAP[session_id] = history + [
-                    {"role":"user", "content":question},
-                    {"role":"assistant", "content": answer}
-                ]
+        async with Client("http://127.0.0.1:8000/mcp") as session:
+            tools_list = await session.list_tools()
+            tools = get_tools(tools_list)
+            answer = ""
+            try:
+                async for chunk, _ in app.astream({"messages":build_message(question, trimmed), "session":session, "tools":tools},config={"recursion_limit":10, "callbacks":[langfuse_handler]}, stream_mode="messages"):
+                    if chunk.content and not chunk.tool_call_chunks:
+                        answer += chunk.content
+                        yield chunk.content
+            except GraphRecursionError:
+                yield "轮次耗尽啦，换个问法试试吧"
+            HISTORY_MAP[session_id] = history + [
+                {"role":"user", "content":question},
+                {"role":"assistant", "content": answer}
+            ]
 
 async def main():
     async for con in ask("工伤保险待遇先行支付申请怎么操作？", "aw"):

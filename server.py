@@ -51,4 +51,4 @@ def get_card_by_id(row_id: int) -> str:
 
 
 if __name__ == "__main__":
-    server.run("stdio")
+    server.run("streamable-http")

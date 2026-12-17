@@ -1,6 +1,6 @@
 # shebao-qa-agent
 
-社保政务问答 Agent。知识库是 77 条从公开政策文件里抽出来的知识卡，后端用 LangGraph 搭状态图，检索工具由独立的 MCP server 提供，FastAPI 包成 HTTP 服务，已支持 SSE 流式输出。
+社保政务问答 Agent。知识库是 77 条从公开政策文件里抽出来的知识卡，后端用 LangGraph 搭状态图，检索工具由独立的 MCP server 提供（streamable-http 传输），FastAPI 包成 HTTP 服务，已支持 SSE 流式输出。
 
 这个 Agent 只答库内的问题：模型通过多轮工具调用组织答案，超出知识范围就按模板拒答，不用模型自己的知识回答。
 
@@ -10,14 +10,15 @@
 浏览器 / 终端
     │  HTTP POST /chat {"question": "..."}
     ▼
-api.py（FastAPI，把 Agent 封装成服务）
+api.py（FastAPI，:8020，把 Agent 封装成服务）
     │  async for token in ask(question)
     ▼
 agent.py（LangGraph 状态图：call_llm ⇄ run_tools）
     │                      │
-    │ MCP 协议（stdio）     │ OpenAI 兼容接口
-    ▼                      ▼
-server.py（MCP server）    智谱 GLM
+    │ MCP 协议              │ OpenAI 兼容接口
+    │ (streamable-http)     ▼
+    ▼                  智谱 GLM
+server.py（MCP server，:8000，独立常驻进程）
     │
     ▼
 SQLite（data/demo.db：77 条知识卡 × 13 字段）
@@ -34,7 +35,8 @@ MCP server 对外提供两个工具：
 
 - **LangGraph 而不是手写 while 循环**：一开始也觉得框架重，实际两个节点加条件边就搭完了。递归上限（recursion_limit=10）防止死循环——实测不设上限会跑到 10007 步。状态合并交给 reducer，不用自己拼消息列表。
 - **MCP 而不是进程内函数**：工具参数校验放在 server 侧（pydantic model_validate），主程序省掉一半防御代码；工具报错以 is_error 回执返回，不会中断主流程。
-- **每次请求启动并关闭 MCP 子进程**：demo 规模下成本不到 1 秒，不需要会话管理，比做连接池简单很多。
+- **MCP server 独立常驻而不是子进程**：原来 stdio 模式下每次请求由 client 拉起 server 子进程、用完即关，demo 规模成本不到 1 秒；迁移到 streamable-http 后 server 独立监听 :8000，client 只发请求，数据库连接跟着 server 进程走，数据不出部署机器。
+- **mcp 2.x 统一 Client API**：配置、传输、协议握手三层原来要手动堆（StdioServerParameters → stdio_client → ClientSession），新版一个 Client 全包，URL 字符串和 StdioServerParameters 都能接——换传输方式时业务图零改动。
 - **PROMPT 里写清拒答模板**：直接告诉模型超出范围时按模板回答，比只禁止它回答有效，实测之后模型不再用自己的知识补充。
 
 ## 安全实测
@@ -59,6 +61,10 @@ pip install -r requirements.txt
 python load_db.py               # data/cards.json → data/demo.db
 copy .env.example .env          # Linux/Mac: cp .env.example .env，填入你的 API Key
 
+# 终端 1：先启动 MCP server（独立常驻，默认监听 127.0.0.1:8000）
+python server.py
+
+# 终端 2：再启动服务
 # 方式一：终端问答
 python agent.py
 
@@ -82,6 +88,7 @@ eval_set.jsonl 10 条题：3 条时限、3 条材料、2 条受理条件、1 条
 
 - [x] 多轮会话历史
 - [x] 流式输出（agent astream messages + api SSE 信封 + 前端 reader 增量渲染）
+- [x] MCP server 支持 streamable-http 传输（client 迁移至 mcp 2.x 统一 Client API）
 - [ ] 输出侧 canary 检测
 
 ## 数据说明

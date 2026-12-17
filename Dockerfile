@@ -3,5 +3,5 @@ WORKDIR /shebao
 COPY requirements.txt .
 RUN pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 COPY . .
-CMD ["python", "api.py"]
+CMD ["sh", "-c", "python server.py & python api.py"]
 EXPOSE 8020
